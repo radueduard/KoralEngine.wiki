@@ -1,0 +1,1 @@
+This wiki is a copy of [`docs/`](https://github.com/radueduard/KoralEngine/tree/main/docs), made on every push to `main`: edit the guides there. They are also a site: https://radueduard.github.io/KoralEngine/
