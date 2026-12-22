@@ -24,7 +24,8 @@ A scene file holds the graph as [kgraph](The-pass-graph) saves it and the world 
 A resource an entity holds is saved as the id of the node that makes it.
 
 `koral-editor` and `koral-play` take `--no-vsync`, to draw frames as fast as they are made rather than at
-the display's rate, and `--frames N` to stop after so many. `koral-editor <project> --arrange` puts every page of the
+the display's rate, `--frames N` to stop after so many, and `--api dx12` to run on DirectX 12 rather than Vulkan
+(on Windows). `koral-editor <project> --arrange` puts every page of the
 project's scene in order — Arrange every page — saves it and exits: a graph a script wrote, laid out as the editor
 would (its window is open while it does).
 
@@ -45,6 +46,7 @@ several editors at once, each scene changed by one of them.
 | **Inspector** | Whatever was picked last: a node's inputs, or an entity's components. |
 | **Problems** | Every node that failed and every pass that passed an entity by, with the reason. Click one to pick its node. |
 | **Frame** | The frame as it runs: the graph's passes in the order the frame graph schedules them — each with its dependency level, `async` when it is on the async compute queue, its GPU time as a bar against the longest's, and what it reads and writes, by the node that made each — then the passes left out, and why (`Runtime::Frame`). Read only: press one to go to its node. With them, a timeline of the newest frame the GPU has measured: a lane for the main thread and each worker that recorded a pass, then one for each GPU queue, each pass drawn when it was prepared, recorded and ran, as long as it took, coloured by what it did (`FrameReport::Pass`, from `kor::FrameGraph::PassTimings`). On a device that cannot say how its clock and the CPU's line up, the GPU's lanes start at the frame's first pass on the GPU. |
+| **Commands** | What the passes recorded and what Koral's command compiler made of it, a command buffer at a time: each run of the frame graph, named for its passes (the editor's previews said as one), and the game's while it plays. **Graph** shows the frame as it ran: a lane for each queue, each command buffer a box along it with its passes framed inside, and each node a step of the work — the binds, sets and pushes and the draws, dispatches, traces or transfers they are for, named for its work and pipeline (a pipeline's draws one after another are one node). A wire goes from a step that writes a resource to each that reads or writes it next; a semaphore between the queues is a node from the pass waited for to the one that waits. **Show its commands** (or a double-click) opens a step on its calls and the commands made of them, the barriers the compiler added in orange. **Lists** is one command buffer's calls and commands as two lists: a call picked picks what it became, a command the call it came from. **Pause** holds what is shown; **Save as .dot** writes it for Graphviz. Captured only while the panel is in sight, since capturing costs (`kor::cmd::CaptureCompilations`, `kor::FrameGraph::Compilations`); a frame's command buffers show once the GPU has run them, a few frames after. |
 
 The menus:
 
@@ -58,9 +60,8 @@ The menus:
 - **Scene** plays, pauses and stops.
 - **Project, Run** saves and runs the project (Control+R) with `koral-play`, which runs its scripts as the editor does. **Open at startup** makes the project the one the editor opens when it is
   given none; ticked, it puts the engine's own back.
-- **File, New project** is one form: its name, the language of its scripts (C# or Kotlin), whether it is a project or
-  a module, the folder it goes in (typed, or picked with **Browse...**) — it is made at that folder and the name — and
-  the modules it imports: those in that folder whose scripts are in its language, and any picked with **Add a module
+- **File, New project** is one form: its name, whether it is a project or a module, the folder it goes in (typed, or picked with **Browse...**) — it is made at that folder and the name — and
+  the modules it imports: those in that folder, and any picked with **Add a module
   from a folder...**. **Import a module...** imports another into the open project, and **Stop importing** forgets one.
 - **Graph** and **Entity** add a node and an entity.
 - **Settings, Theme** draws the editor in Koral's design, Material's, Cupertino's or Windows', dark or light
@@ -137,10 +138,9 @@ What this device cannot run is not offered: mesh shading and ray tracing where t
 geometry shaders where it has not them (the graph asks for both, so a GPU that has them has them enabled). The dialog
 says why, in place of the choice.
 
-The name is the module a pipeline node then picks. **Assets, New script** writes `scripts/<Name>.cs` (or
-`.kt`): a class of that name with one field and an `Update`, which is a component of that name once the
-project runs with its scripts (see [scripts](Scripts)). Its kind can also be a **ResourceScript** of the project's
-language: a class that makes an image and a sampler, and fills the image's texels as it is made, run by a Script node
+The name is the module a pipeline node then picks. **Assets, New script** writes `scripts/<Name>.kt`:
+a class of that name with one field and an `update`, which is a component of that name once the
+project runs with its scripts (see [scripts](Scripts)). Its kind can also be a **ResourceScript**: a class that makes an image and a sampler, and fills the image's texels as it is made, run by a Script node
 (see [scripts: Scripts that make resources](Scripts#scripts-that-make-resources)). A name has to be one code can
 use, and not one a shader, a script or a component already has.
 
@@ -235,9 +235,9 @@ pages, once — starting play first when it was not playing. **Stop** puts every
 pressed, with what was picked still picked. A scene can't be saved while it plays. `koral-play` always
 plays.
 
-The editor runs the project's scripts itself, in its own process: .NET for C#, a JVM for Kotlin, compiled when the
-project opens and again when one is saved (see [scripts](Scripts#running-a-project-with-scripts)). Where they
-cannot be run — no .NET, no Java — the scene has their components as data and runs none of them: the Problems panel
+The editor runs the project's scripts itself, in a JVM in its own process, compiled when the project
+opens and again when one is saved (see [scripts](Scripts#running-a-project-with-scripts)). Where they
+cannot be run — no Java — the scene has their components as data and runs none of them: the Problems panel
 says why, and Play says so.
 
 ### Objects
@@ -697,10 +697,10 @@ module's scripts are compiled with the project's, so a project's class may deriv
 A module has one scene, `test`, to try it out in: opening the module opens it, and a project that imports the module
 never sees it. `project.json` says `"kind": "module"` for a module, and lists what is imported under `"modules"`, each
 from its own folder (`../physics`) where the two are on one drive. What is imported is followed through what it
-imports, each once; one that is not there, is a project, is in the other language of scripts, or imports what imports
-it, is left out and said in the Problems.
+imports, each once; one that is not there, is a project, or imports what imports it, is left out and said in
+the Problems.
 
-A module of shaders, functions and assets alone — no scripts — is any project's, C# or Kotlin. A module says, as
+A module says, as
 `"library"`, the version of the engine's shader library it was made for (see [shaders.md](The-shader-library)); one made for
 another, or saying none, is imported and said in the Problems, as is a shader or a function two imported modules have by
 one name — the nearest's is found, the other's never. A module's files are best named after it (`filters_passes.slang`)
@@ -787,10 +787,10 @@ have it — the way a file browser does.
 
 A project is given what that editor needs to know it (`keditor::WriteEditorSetup`), when it is made, opened, or
 given a script: `.vscode/settings.json` (where a shader's imports are looked for, what is left out of the file
-list) and `.vscode/extensions.json` (the Slang, C# and Kotlin extensions), and `<Name>.Scripts.csproj`, which
-names the project's C# scripts and the engine's own assemblies — so a script is written with the engine's names
-offered and checked. Nothing builds that file, and it names this machine's paths: it is written again each
-time. Kotlin scripts have no such file: they are compiled by the editor, with no build of the project's.
+list) and `.vscode/extensions.json` (the Slang and Kotlin extensions), and a Gradle build,
+`build.gradle.kts` and what goes with it, which names the project's scripts, its modules' and the engine's own
+libraries — so a script is written with the engine's names offered and checked. Nothing builds the scripts with it: the
+editor compiles them itself. It names this machine's paths, and is written again each time.
 
 ## Where projects are made
 
